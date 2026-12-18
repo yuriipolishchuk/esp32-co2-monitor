@@ -59,6 +59,10 @@ The layout is 296x128 in landscape: a top bar with the date and Wi-Fi bars, a la
 | 800 - 999 | **Red** | Large (84 px) |
 | >= 1000 | **Red** | Smaller (70 px), so 4 digits fit |
 
+| Normal (632 ppm) | High (1306 ppm) |
+|---|---|
+| ![Normal CO2: black, large font](docs/device.jpg) | ![High CO2: red, smaller font](docs/device-high-co2.jpg) |
+
 | Wi-Fi signal (dBm) | Bars |
 |---|---|
 | > -60 | 4 |
