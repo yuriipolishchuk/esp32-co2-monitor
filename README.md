@@ -13,6 +13,68 @@
 - Home Assistant entities: CO2, temperature, humidity, Wi-Fi signal, IP address, and a calibration button
 - Built-in web UI on port 80, and a fallback Wi-Fi hotspot if the configured network can't be reached
 
+## How it works
+
+### Readings
+
+- The SCD41 reports CO2, temperature and humidity every **30 s**. Home Assistant gets every reading.
+- Wi-Fi signal strength is sampled every **30 s** for the signal bars.
+- The date comes from NTP (SNTP). There's no clock on screen on purpose: with refreshes up to 5 minutes apart, it would usually be stale.
+
+### When the screen redraws
+
+A three-color e-paper refresh takes several seconds and flashes the panel, so the display redraws only when one of these triggers fires:
+
+| Trigger | When | Condition |
+|---|---|---|
+| Boot | Once, right after startup | Always - shows `---` until the first reading arrives |
+| Boot poll | Every 5 s | Until both a CO2 value and the date have been drawn, then it does nothing |
+| First NTP sync | When the time is first received | Only if the date isn't on screen yet |
+| Periodic | Every 5 min | After the first CO2 value has been drawn |
+| CO2 jump | On each new CO2 reading | CO2 differs by **>= 100 ppm** from the value on screen **and** >= 2 min since the last draw |
+
+```mermaid
+flowchart TD
+    BOOT([Power on]) --> D1[Draw: --- placeholder]
+    D1 --> POLL{"Every 5 s:<br/>CO2 or date ready<br/>but not drawn?"}
+    POLL -- yes --> DRAW
+    POLL -- no --> POLL
+    NTP([First NTP sync]) --> DATE{Date already drawn?}
+    DATE -- no --> DRAW
+    DATE -- yes --> SKIP([Skip])
+    T5([Every 5 min]) --> DRAW
+    SCD([New CO2 reading every 30 s]) --> JUMP{"CO2 moved >= 100 ppm from shown value<br/>and >= 2 min since last draw?"}
+    JUMP -- yes --> DRAW
+    JUMP -- no --> SKIP
+    DRAW[[Redraw e-paper]]
+```
+
+### What gets drawn
+
+The layout is 296x128 in landscape: a top bar with the date and Wi-Fi bars, a large CO2 value on the left, and temperature over humidity on the right.
+
+| CO2 (ppm) | Color | Font |
+|---|---|---|
+| < 800 | Black | Large (84 px) |
+| 800 - 999 | **Red** | Large (84 px) |
+| >= 1000 | **Red** | Smaller (70 px), so 4 digits fit |
+
+| Wi-Fi signal (dBm) | Bars |
+|---|---|
+| > -60 | 4 |
+| -60 to -70 | 3 |
+| -70 to -80 | 2 |
+| <= -80 | 1 |
+
+```mermaid
+flowchart LR
+    V[CO2 reading] --> A{"< 800 ppm?"}
+    A -- yes --> B[Black, large font]
+    A -- no --> C{"< 1000 ppm?"}
+    C -- yes --> R1[Red, large font]
+    C -- no --> R2[Red, smaller font]
+```
+
 ## Parts
 
 | Part | Notes |
