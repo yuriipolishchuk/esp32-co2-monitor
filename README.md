@@ -177,3 +177,7 @@ The SCD41 runs automatic self-calibration, which assumes the sensor sees fresh a
 ## Fallback hotspot
 
 If the device can't join Wi-Fi, it starts an access point called `Co2Mon01 Fallback Hotspot`. The password is `ap_password` from `secrets.yaml`. Connect to it and enter new Wi-Fi credentials on the captive portal page.
+
+## License
+
+[MIT](LICENSE). Fonts are not covered - they're distributed by their authors under their own licenses (see [fonts/README.md](fonts/README.md)).
