@@ -1,0 +1,15 @@
+# ESPHome
+/.esphome/
+/secrets.yaml
+
+# Local / personal files
+enc.key
+log.txt
+*.log
+.idea/
+.claude/settings.local.json
+.DS_Store
+
+# Fonts are downloaded separately - see fonts/README.md
+fonts/*.ttf
+fonts/*.otf

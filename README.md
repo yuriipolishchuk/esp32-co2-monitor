@@ -1,0 +1,168 @@
+# ESP32 CO2 Monitor
+
+[ESPHome](https://esphome.io/) firmware for a CO2, temperature and humidity monitor. It shows readings on a 2.9" three-color e-paper display and sends them to Home Assistant.
+
+![CO2 monitor](docs/device.jpg)
+
+## Features
+
+- Large CO2 reading, shown in red at 800 ppm and above
+- Temperature and humidity in a side column
+- Current date and Wi-Fi signal bars in the top bar
+- E-paper redraws every 5 minutes, or sooner if CO2 changes by 100 ppm or more (no more often than every 2 minutes)
+- Home Assistant entities: CO2, temperature, humidity, Wi-Fi signal, IP address, and a calibration button
+- Built-in web UI on port 80, and a fallback Wi-Fi hotspot if the configured network can't be reached
+
+## Parts
+
+| Part | Notes |
+|---|---|
+| ESP32 dev board (ESP32-WROOM-32, `esp32dev`) | Any classic ESP32 DevKit |
+| [Sensirion SCD41](https://sensirion.com/products/catalog/SCD41) breakout | Photoacoustic NDIR CO2 sensor, also measures temperature and humidity. I2C address `0x62` |
+| WeAct Studio 2.9" e-paper module, black/white/red | 296x128, SSD1683 controller, SPI |
+| Jumper wires, USB cable, enclosure | |
+
+## Wiring
+
+```mermaid
+flowchart LR
+    subgraph SCD41["SCD41 (I2C)"]
+        S_VCC[VCC]
+        S_GND[GND]
+        S_SDA[SDA]
+        S_SCL[SCL]
+    end
+    subgraph ESP["ESP32 DevKit"]
+        V33[3V3]
+        GND[GND]
+        G18[GPIO18]
+        G19[GPIO19]
+        G13[GPIO13 / MOSI]
+        G14[GPIO14 / CLK]
+        G5[GPIO5]
+        G17[GPIO17]
+        G16[GPIO16]
+        G4[GPIO4]
+    end
+    subgraph EPD["WeAct 2.9in e-paper (SPI)"]
+        E_VCC[VCC]
+        E_GND[GND]
+        E_SDA[SDA / DIN]
+        E_SCL[SCL / CLK]
+        E_CS[CS]
+        E_DC[D/C]
+        E_RES[RES]
+        E_BUSY[BUSY]
+    end
+    S_VCC --- V33
+    S_GND --- GND
+    S_SDA --- G18
+    S_SCL --- G19
+    V33 --- E_VCC
+    GND --- E_GND
+    G13 --- E_SDA
+    G14 --- E_SCL
+    G5 --- E_CS
+    G17 --- E_DC
+    G16 --- E_RES
+    G4 --- E_BUSY
+```
+
+| Module | Module pin | ESP32 pin |
+|---|---|---|
+| SCD41 | VCC | 3V3 |
+| SCD41 | GND | GND |
+| SCD41 | SDA | GPIO18 |
+| SCD41 | SCL | GPIO19 |
+| E-paper | VCC | 3V3 |
+| E-paper | GND | GND |
+| E-paper | SDA (DIN / MOSI) | GPIO13 |
+| E-paper | SCL (CLK) | GPIO14 |
+| E-paper | CS | GPIO5 |
+| E-paper | D/C | GPIO17 |
+| E-paper | RES | GPIO16 |
+| E-paper | BUSY | GPIO4 |
+
+Both modules run on 3.3 V. The e-paper's "SDA/SCL" labels are SPI data and clock, not I2C.
+
+## Setup
+
+1. Install ESPHome:
+
+   ```sh
+   pip install esphome    # or: brew install esphome
+   ```
+
+2. Clone the repo and download the fonts (see [fonts/README.md](fonts/README.md)):
+
+   ```sh
+   git clone https://github.com/yuriipolishchuk/esp32-co2-monitor.git
+   cd esp32-co2-monitor
+   curl -L -o fonts/DSEG7Classic-Bold.ttf \
+     https://github.com/keshikan/DSEG/raw/master/fonts/DSEG7-Classic/DSEG7Classic-Bold.ttf
+   ```
+
+3. Create your secrets file:
+
+   ```sh
+   cp secrets.yaml.example secrets.yaml
+   openssl rand -base64 32   # paste the output as api_encryption_key
+   ```
+
+   Then fill in your Wi-Fi credentials and passwords.
+
+4. Set `altitude_compensation` in `co2mon01.yaml` to your altitude. It's set to `1300m`, and CO2 readings drift if this is wrong.
+
+## Flashing
+
+### First flash (USB)
+
+1. Connect the ESP32 over USB. If no serial port shows up, install the USB-to-serial driver for your board (CP210x or CH340).
+2. Find the port:
+
+   ```sh
+   ls /dev/cu.usb*      # macOS
+   ls /dev/ttyUSB*      # Linux
+   ```
+
+3. Build and flash:
+
+   ```sh
+   esphome run co2mon01.yaml --device /dev/cu.usbserial-0001
+   ```
+
+   If upload fails with "Failed to connect", hold the **BOOT** button on the board until it starts writing.
+
+The first build takes a few minutes, because it downloads the toolchain and fonts.
+
+### Later updates (over Wi-Fi)
+
+Once the device is on your network, flash over the air:
+
+```sh
+esphome run co2mon01.yaml --device co2mon01.local
+```
+
+If mDNS doesn't resolve, use the device's IP address instead.
+
+### Logs
+
+```sh
+esphome logs co2mon01.yaml --device co2mon01.local
+```
+
+### Browser alternative
+
+To flash without installing ESPHome locally, build a binary with `esphome compile co2mon01.yaml`. Then flash `.esphome/build/co2mon01/.pioenvs/co2mon01/firmware.factory.bin` from Chrome or Edge using [web.esphome.io](https://web.esphome.io/).
+
+## Home Assistant
+
+Home Assistant usually discovers the device on its own. If it doesn't, go to **Settings → Devices & services → Add integration → ESPHome**, enter `co2mon01.local`, and use the `api_encryption_key` from `secrets.yaml`.
+
+## Calibration
+
+The SCD41 runs automatic self-calibration, which assumes the sensor sees fresh air (about 400 ppm) at least once a week. To calibrate manually, put the device outdoors or by a wide-open window for 10 minutes or more. Then press **SCD41 Calibrate to fresh air (400ppm)** in Home Assistant.
+
+## Fallback hotspot
+
+If the device can't join Wi-Fi, it starts an access point called `Co2Mon01 Fallback Hotspot`. The password is `ap_password` from `secrets.yaml`. Connect to it and enter new Wi-Fi credentials on the captive portal page.

@@ -1,0 +1,253 @@
+esphome:
+  name: co2mon01
+  on_boot:
+    priority: -100
+    then:
+      - component.update: eink_display
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Co2Mon01 Fallback Hotspot"
+    password: !secret ap_password
+
+captive_portal:
+
+web_server:
+  port: 80
+
+i2c:
+  sda: GPIO18
+  scl: GPIO19
+  scan: true
+
+spi:
+  clk_pin: GPIO14
+  mosi_pin: GPIO13
+
+color:
+  - id: color_black
+    red: 0%
+    green: 0%
+    blue: 0%
+  - id: color_red
+    red: 100%
+    green: 0%
+    blue: 0%
+
+time:
+  - platform: sntp
+    id: sntp_time
+    on_time_sync:
+      then:
+        # Draw the date on first sync only; re-syncs must not cost a refresh.
+        - if:
+            condition:
+              lambda: 'return !id(time_drawn);'
+            then:
+              - component.update: eink_display
+
+sensor:
+  - platform: scd4x
+    id: scd41
+    address: 0x62
+    altitude_compensation: 1300m
+    update_interval: 30s
+    co2:
+      name: "CO2"
+      id: co2_sensor
+      on_value:
+        then:
+          # Extra refresh when CO2 moved >= 100 ppm from the displayed value,
+          # at most once per 2 minutes.
+          - if:
+              condition:
+                lambda: |-
+                  return id(first_refresh_done) &&
+                         !isnan(id(last_displayed_co2)) &&
+                         fabsf(x - id(last_displayed_co2)) >= 100.0f &&
+                         (millis() - id(last_refresh_ms)) >= 120000;
+              then:
+                - component.update: eink_display
+    temperature:
+      name: "Temperature"
+      id: temp_sensor
+    humidity:
+      name: "Humidity"
+      id: hum_sensor
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    id: wifi_signal_sensor
+    update_interval: 30s
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+
+button:
+  # Press only after the device has been in fresh outdoor air for >= 10 min.
+  - platform: template
+    name: "SCD41 Calibrate to fresh air (400ppm)"
+    entity_category: config
+    on_press:
+      - scd4x.perform_forced_calibration:
+          value: 400
+          id: scd41
+
+globals:
+  - id: first_refresh_done
+    type: bool
+    initial_value: 'false'
+  - id: last_displayed_co2
+    type: float
+    initial_value: 'NAN'
+  - id: last_refresh_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: time_drawn
+    type: bool
+    initial_value: 'false'
+
+interval:
+  # Boot poll: redraw until both a CO2 value and the date are on screen.
+  # The flags are set in the display lambda, so a refresh dropped while the
+  # panel was busy is retried. Becomes a no-op once both are drawn.
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return (!id(first_refresh_done) && !isnan(id(co2_sensor).state)) ||
+                     (!id(time_drawn) && id(sntp_time).now().is_valid());
+          then:
+            - component.update: eink_display
+
+  - interval: 5min
+    then:
+      - if:
+          condition:
+            lambda: 'return id(first_refresh_done);'
+          then:
+            - component.update: eink_display
+
+font:
+  - file: "fonts/DSEG7Classic-Bold.ttf"
+    id: font_hero
+    size: 84
+
+  # Used when CO2 needs 4 digits
+  - file: "fonts/DSEG7Classic-Bold.ttf"
+    id: font_hero_small
+    size: 70
+
+  - file: "gfonts://Bebas Neue"
+    id: font_date
+    size: 20
+
+  - file: "gfonts://Bebas Neue"
+    id: font_metric
+    size: 26
+
+display:
+  # WeAct 2.9" 296x128 B/W/R, SSD1683 controller
+  - platform: epaper_spi
+    id: eink_display
+    model: WeAct-2.9in-3c
+    cs_pin: GPIO5
+    dc_pin: GPIO17
+    reset_pin: GPIO16
+    busy_pin:
+      number: GPIO4
+      inverted: false
+    rotation: 270
+    update_interval: never
+    lambda: |-
+      const int W = 296, H = 128;
+      const int TOP_BAR_H = 26;
+      const int SPLIT_X = 237;                  // CO2 left (4/5) | temp/hum right (1/5)
+      const int SPLIT_Y = (TOP_BAR_H + H) / 2;  // temp above | hum below
+
+      // ---------- top bar: date + wifi bars ----------
+      // No clock on purpose: with 5-min refreshes it would be stale.
+      auto t = id(sntp_time).now();
+      if (t.is_valid()) {
+        char dbuf[40];
+        t.strftime(dbuf, sizeof(dbuf), "%A, %B %d, %Y");
+        it.print(W / 2, 2, id(font_date), id(color_black), TextAlign::TOP_CENTER, dbuf);
+        id(time_drawn) = true;
+      }
+
+      float sig = id(wifi_signal_sensor).state;
+      int bars = 0;
+      if (!isnan(sig)) {
+        if (sig > -60) bars = 4;
+        else if (sig > -70) bars = 3;
+        else if (sig > -80) bars = 2;
+        else bars = 1;
+      }
+      for (int i = 0; i < 4; i++) {
+        int h = 2 + i * 2;
+        int x = W - 15 + i * 3;
+        int y = 14 - h;
+        if (i < bars) it.filled_rectangle(x, y, 2, h, id(color_black));
+        else          it.rectangle(x, y, 2, h, id(color_black));
+      }
+
+      // ---------- grid ----------
+      it.line(0, TOP_BAR_H, W, TOP_BAR_H, id(color_black));
+      it.line(SPLIT_X, TOP_BAR_H, SPLIT_X, H, id(color_black));
+      it.line(SPLIT_X, SPLIT_Y, W, SPLIT_Y, id(color_black));
+
+      // ---------- CO2 ----------
+      // +6px: DSEG7 has empty descender space, so geometric centering sits too high.
+      int co2_cx = SPLIT_X / 2;
+      int co2_cy = (TOP_BAR_H + H) / 2 + 6;
+      float co2 = id(co2_sensor).state;
+      if (!isnan(co2)) {
+        auto color = (co2 >= 800.0f) ? id(color_red) : id(color_black);
+        auto font = (co2 >= 1000.0f) ? id(font_hero_small) : id(font_hero);
+        char cbuf[8];
+        snprintf(cbuf, sizeof(cbuf), "%.0f", co2);
+        it.print(co2_cx, co2_cy, font, color, TextAlign::CENTER, cbuf);
+        id(last_displayed_co2) = co2;
+        id(last_refresh_ms) = millis();
+        id(first_refresh_done) = true;
+      } else {
+        it.print(co2_cx, co2_cy, id(font_hero), id(color_black), TextAlign::CENTER, "---");
+      }
+
+      // ---------- temperature / humidity ----------
+      // +3px: Bebas Neue sits high in its em box.
+      int right_cx = SPLIT_X + (W - SPLIT_X) / 2;
+
+      float temp = id(temp_sensor).state;
+      if (!isnan(temp)) {
+        char tbuf[12];
+        snprintf(tbuf, sizeof(tbuf), "%.1f°", temp);
+        it.print(right_cx, (TOP_BAR_H + SPLIT_Y) / 2 + 3, id(font_metric), id(color_black), TextAlign::CENTER, tbuf);
+      }
+
+      float hum = id(hum_sensor).state;
+      if (!isnan(hum)) {
+        char hbuf[8];
+        snprintf(hbuf, sizeof(hbuf), "%.0f%%", hum);
+        it.print(right_cx, (SPLIT_Y + H) / 2 + 3, id(font_metric), id(color_black), TextAlign::CENTER, hbuf);
+      }
