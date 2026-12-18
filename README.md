@@ -109,9 +109,20 @@ Both modules run on 3.3 V. The e-paper's "SDA/SCL" labels are SPI data and clock
    openssl rand -base64 32   # paste the output as api_encryption_key
    ```
 
-   Then fill in your Wi-Fi credentials and passwords.
+   Then fill in your Wi-Fi credentials and passwords. `secrets.yaml` is gitignored, so your values stay out of the repo. See [Secrets](#secrets) for what each one does.
 
 4. Set `altitude_compensation` in `co2mon01.yaml` to your altitude. It's set to `1300m`, and CO2 readings drift if this is wrong.
+
+## Secrets
+
+| Secret | Purpose | If left out |
+|---|---|---|
+| `wifi_ssid`, `wifi_password` | Joins your Wi-Fi network | Required. Without them the device can't reach Home Assistant or get the time |
+| `api_encryption_key` | Encrypts traffic to Home Assistant. Only clients with the key can connect | Anyone on your network can read the sensors and press the calibration button |
+| `ota_password` | Required to flash firmware over Wi-Fi | Anyone on your network can install their own firmware |
+| `ap_password` | Protects the fallback hotspot | Anyone nearby can join it and change the Wi-Fi settings |
+
+The web UI on port 80 has no login. Add `auth:` under `web_server:` if you want one.
 
 ## Flashing
 
