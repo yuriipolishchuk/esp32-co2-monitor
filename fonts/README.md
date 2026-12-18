@@ -1,6 +1,6 @@
 # Fonts
 
-Font files are not included in this repo. Download them here before building.
+Font files aren't included in this repo for licensing reasons: third-party fonts are distributed by their authors under their own licenses, not redistributed here. Download them into this folder before building.
 
 | File | Source | License |
 |---|---|---|

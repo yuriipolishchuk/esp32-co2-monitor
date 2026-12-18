@@ -93,7 +93,7 @@ Both modules run on 3.3 V. The e-paper's "SDA/SCL" labels are SPI data and clock
    pip install esphome    # or: brew install esphome
    ```
 
-2. Clone the repo and download the fonts (see [fonts/README.md](fonts/README.md)):
+2. Clone the repo and download the fonts. Font files aren't included in the repo for licensing reasons: third-party fonts stay with their authors and their own licenses. See [fonts/README.md](fonts/README.md).
 
    ```sh
    git clone https://github.com/yuriipolishchuk/esp32-co2-monitor.git
